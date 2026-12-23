@@ -134,7 +134,7 @@ export class HermesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Auto-approve tool requests")
       .setDesc(
-        "Let the agent use file read/write, search, and terminal tools without prompting. This grants it real read/write access to the working folder. Turn off to be asked before each tool use (a dialog lets you allow once, for this chat, always, or deny)."
+        "Let the agent use file read/write, search, and terminal tools without prompting. This grants it real read/write access to the working folder. Turn off to get a dialog when Hermes asks for permission (risky commands, code execution). Ordinary file reads and writes do not ask, so this is not a read-only mode."
       )
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.autoApproveTools).onChange(async (v) => {

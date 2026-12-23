@@ -46,7 +46,7 @@ export class ApprovalModal extends Modal {
           this.close();
         });
         if (choice === "once") b.setCta();
-        if (choice === "deny") b.setWarning();
+        if (choice === "deny") b.buttonEl.addClass("mod-warning");
       });
     }
   }

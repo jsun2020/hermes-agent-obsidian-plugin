@@ -6,9 +6,12 @@
 //   * Mobile ("fetch"): window.fetch with a streamed response body, so replies
 //     still arrive token by token. This needs the gateway to allow the Obsidian
 //     app origin via CORS (API_SERVER_CORS_ORIGINS, e.g. capacitor://localhost).
-//     If fetch fails outright (CORS not configured, network error) the request
-//     is retried once through Obsidian's requestUrl, which needs no CORS but
-//     cannot stream: the reply then arrives in one piece.
+//     When fetch cannot be used (CORS not configured) requests go through
+//     Obsidian's requestUrl, which needs no CORS but cannot stream: the reply
+//     then arrives in one piece. A POST is never sent twice: fetch is probed
+//     with a harmless GET first, and a failed POST is reported, not repeated.
+//     A run's event stream can be read only once, so it is never re-requested;
+//     gateways that cannot stream it are used through Chat Completions instead.
 //
 // Node modules are only required lazily inside the desktop transport, so this
 // file loads fine on iOS/Android where they do not exist.
@@ -46,6 +49,8 @@ export interface Abortable {
 export interface Transport {
   readonly name: "node" | "fetch";
   stream(url: string, opts: HttpRequestOptions, handlers: StreamHandlers): Abortable;
+  /** Whether run events can be streamed from this gateway (absent = always). */
+  canStreamRuns?(baseUrl: string, headers: Record<string, string>): Promise<boolean>;
 }
 
 /** Error raised when a request exceeds its idle timeout. */
@@ -60,10 +65,11 @@ function timeoutError(): Error {
 }
 
 function asError(e: unknown): Error {
-  return e instanceof Error ? e : new Error(String(e));
+  if (e instanceof Error) return e;
+  return new Error(typeof e === "string" ? e : JSON.stringify(e));
 }
 
-function lowerKeys(h: Record<string, unknown> | undefined): Record<string, string> {
+function lowerKeys(h: Record<string, string | string[] | number | undefined> | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(h || {})) {
     if (v === undefined || v === null) continue;
@@ -102,14 +108,14 @@ type NodeHttp = typeof import("http");
 
 export function createNodeTransport(): Transport {
   const load = (url: string): NodeHttp =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef -- desktop only: never created on mobile
     (url.startsWith("https") ? require("https") : require("http")) as NodeHttp;
 
   return {
     name: "node",
     stream(url, opts, h) {
       const headers: Record<string, string> = { ...opts.headers };
-      if (opts.body !== undefined) headers["Content-Length"] = String(Buffer.byteLength(opts.body, "utf-8"));
+      if (opts.body !== undefined) headers["Content-Length"] = String(new TextEncoder().encode(opts.body).length);
       let done = false;
       const fail = (err: Error) => {
         if (done) return;
@@ -121,9 +127,11 @@ export function createNodeTransport(): Transport {
         { method: opts.method, headers, ...(opts.timeoutMs ? { timeout: opts.timeoutMs } : {}) },
         (res) => {
           if (done) return;
-          h.onResponse(res.statusCode || 0, lowerKeys(res.headers as Record<string, unknown>));
-          res.on("data", (chunk: Buffer) => {
-            if (!done) h.onData(chunk.toString());
+          h.onResponse(res.statusCode || 0, lowerKeys(res.headers));
+          // Decode as a stream: a multi-byte character can be split across chunks.
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => {
+            if (!done) h.onData(chunk);
           });
           res.on("end", () => {
             if (done) return;
@@ -152,9 +160,33 @@ export function createNodeTransport(): Transport {
 
 // ---- mobile: fetch (streaming) with requestUrl fallback ---------------------
 
+const PROBE_TIMEOUT_MS = 10000;
+
+/**
+ * Whether fetch can reach the gateway with these request headers (CORS), tested
+ * with a side-effect-free GET so a POST is only ever sent once.
+ */
+async function fetchAllowed(url: string, headers: Record<string, string>): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  try {
+    // eslint-disable-next-line no-restricted-globals -- probes what fetch may send; requestUrl ignores CORS
+    await fetch(url.replace(/\/v1\/.*$/, "/v1/capabilities"), { method: "GET", headers, signal: ctrl.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export function createFetchTransport(): Transport {
   return {
     name: "fetch",
+    // Gateways that reject the session header in CORS also send no CORS headers
+    // on the run event stream (e.g. Hermes 0.16.0).
+    canStreamRuns: (baseUrl, headers) =>
+      fetchAllowed(`${baseUrl}/v1/capabilities`, { ...headers, "X-Hermes-Session-Id": "probe" }),
     stream(url, opts, h) {
       const ctrl = new AbortController();
       let done = false;
@@ -201,18 +233,27 @@ export function createFetchTransport(): Transport {
       };
 
       void (async () => {
+        if (opts.method === "POST" && !(await fetchAllowed(url, opts.headers))) {
+          if (!done) await viaRequestUrl();
+          return;
+        }
+        if (done) return;
         arm();
         let res: Response;
         try {
+          // eslint-disable-next-line no-restricted-globals -- requestUrl cannot stream the reply
           res = await fetch(url, {
             method: opts.method,
             headers: opts.headers,
             ...(opts.body !== undefined ? { body: opts.body } : {}),
             signal: ctrl.signal
           });
-        } catch {
+        } catch (e) {
           if (done) return;
-          await viaRequestUrl();
+          // A POST may already have reached the gateway (dropped connection):
+          // sending it again could run the same task twice.
+          if (opts.method === "GET" && !url.endsWith("/events")) await viaRequestUrl();
+          else finish(() => h.onError(asError(e)));
           return;
         }
         if (done) return;

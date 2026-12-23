@@ -305,6 +305,17 @@ export function approvalRequestFromEvent(raw: Record<string, unknown>): Approval
 }
 
 /**
+ * The answer auto-approve sends: the broadest one this request offers. A
+ * gateway rejects a choice it did not offer (e.g. "always" on a once/deny
+ * prompt) and the run would keep waiting.
+ */
+export function autoApproveChoice(raw: Record<string, unknown>): ApprovalChoice {
+  if (!Array.isArray(raw.choices)) return "always";
+  const { choices } = approvalRequestFromEvent(raw);
+  return (["always", "session"] as const).find((c) => choices.includes(c)) ?? "once";
+}
+
+/**
  * Body for POST /v1/runs/{id}/approval. Gateways running the session authority
  * accept exactly {request_id, execution_generation, choice} (taken from the
  * approval.request event); older gateways take {choice, resolve_all}.

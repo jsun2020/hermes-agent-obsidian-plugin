@@ -30,6 +30,7 @@ import {
   ApprovalRequest,
   approvalRequestFromEvent,
   approvalResponseBody,
+  autoApproveChoice,
   runStopBody,
   parseSseBlock,
   profileBaseUrl,
@@ -63,7 +64,7 @@ export interface StreamCallbacks {
 }
 
 function newSessionId(): string {
-  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  const c = window.crypto as { randomUUID?: () => string } | undefined;
   const id = c?.randomUUID ? c.randomUUID() : `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   return `obs-${Date.now()}-${id}`;
 }
@@ -299,6 +300,21 @@ export class HermesGatewayClient {
         }
         useRuns = supportsRunsTransport(caps);
       }
+      // Mobile: without streamable run events the reply would be incomplete and
+      // approvals unanswerable, so such gateways are used via Chat Completions.
+      // Not when the user wants to be asked: older gateways run commands on that
+      // endpoint without any approval.
+      if (useRuns && this.transport.canStreamRuns && !(await this.transport.canStreamRuns(this.base(), this.authHeaders()))) {
+        if (s.autoApproveTools === false) {
+          finishOnce(
+            "Approval requests from this gateway cannot reach this device, so the message was not sent. " +
+              "Check that the gateway is reachable, runs a current Hermes and allows this app in " +
+              'API_SERVER_CORS_ORIGINS, or turn on "Auto-approve tool requests".'
+          );
+          return;
+        }
+        useRuns = false;
+      }
       if (aborted) return;
       if (useRuns) {
         this.startRuns(input, history, cb, resumeSessionId, reqs, () => aborted, finishOnce);
@@ -519,6 +535,13 @@ export class HermesGatewayClient {
       this.startChat(input, history, cb, resumeSessionId, reqs, isAborted, finish);
     };
 
+    // Mobile connections drop easily (app in the background). Once the gateway
+    // may have accepted the run, sending the prompt again could execute it twice.
+    const fallbackUnlessMobile = (problem: string) => {
+      if (this.transport.name !== "fetch") fallback();
+      else finish(`${problem} The task may still be running on the gateway - check before sending it again.`);
+    };
+
     const handleEvent = (raw: Record<string, unknown>) => {
       const name = typeof raw.event === "string" ? raw.event : "";
       if (name === "run.completed" || name === "run.failed" || name === "run.cancelled") finishedRun = true;
@@ -574,9 +597,9 @@ export class HermesGatewayClient {
             status: "completed",
             preview: command ? `auto-approved: ${command}` : "auto-approved"
           });
-          // Respond "always" + resolve_all so repeated identical requests don't
-          // re-prompt; keep listening on the existing event stream.
-          void this.postRunApproval(apiUrl, runId, "always", approvalRequestFromEvent(raw));
+          // Respond with the broadest offered choice (usually "always") so
+          // identical requests don't re-prompt; keep listening on the stream.
+          void this.postRunApproval(apiUrl, runId, autoApproveChoice(raw), approvalRequestFromEvent(raw));
           return;
         }
         // Manual mode with an approval UI: ask the user, then answer the run.
@@ -584,7 +607,8 @@ export class HermesGatewayClient {
           const request = approvalRequestFromEvent(raw);
           awaitingApproval = true;
           cb.onToolEvent?.({ name: "approval", status: "running", preview: request.command || "approval requested" });
-          cb.onApprovalRequest(request)
+          void cb
+            .onApprovalRequest(request)
             .catch((): ApprovalChoice => "deny")
             .then((choice) => {
               awaitingApproval = false;
@@ -641,7 +665,7 @@ export class HermesGatewayClient {
           },
           onEnd: () => {
             if (status !== 200) {
-              fallback();
+              fallbackUnlessMobile(`Could not read the run events (HTTP ${status}).`);
               return;
             }
             if (buffer.trim()) {
@@ -667,11 +691,11 @@ export class HermesGatewayClient {
                 reopenAfterApproval = true;
                 return;
               }
-              if (!hasContent) fallback();
+              if (!hasContent) fallbackUnlessMobile("Run event stream timed out.");
               else finish("Run event stream timed out.");
               return;
             }
-            if (!hasContent) fallback();
+            if (!hasContent) fallbackUnlessMobile(`Run event stream failed: ${err.message}.`);
             else finish(`Run event stream failed: ${err.message}`);
           }
         }
@@ -720,7 +744,7 @@ export class HermesGatewayClient {
           },
           onError: (err: Error) => {
             if (isAborted() || err.name === "AbortError") return;
-            fallback();
+            fallbackUnlessMobile(`Could not start the run: ${err.message}.`);
           }
         };
       })()

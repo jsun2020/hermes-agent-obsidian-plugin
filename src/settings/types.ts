@@ -35,8 +35,8 @@ export interface HermesSettings {
   workingFolder: string;
   /**
    * Auto-approve the agent's tool/command requests (file read/write, search,
-   * terminal) so it can actually act on the vault. When false, runs that need
-   * approval are cancelled and fall back to a plain (tool-less) chat reply.
+   * terminal) so it can actually act on the vault. When false, the user is asked
+   * in a dialog whenever the gateway requests approval (risky actions only).
    */
   autoApproveTools: boolean;
   /** Your name, used to personalize the empty-chat greeting. Optional. */

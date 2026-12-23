@@ -385,7 +385,7 @@ export class HermesView extends ItemView {
     this.folderChipEl.setAttr(
       "aria-label",
       `Working folder: ${folder || "(unavailable)"}\n` +
-        `Tools: ${autoApprove ? "auto-approve ON (read/write)" : "OFF (read-only replies)"}\n` +
+        `Tools: ${autoApprove ? "auto-approve ON (read/write)" : "OFF (asks before risky commands)"}\n` +
         `Click to choose a folder`
     );
   }

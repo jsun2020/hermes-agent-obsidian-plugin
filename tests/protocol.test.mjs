@@ -25,7 +25,8 @@ import {
   profileBaseUrl,
   approvalRequestFromEvent,
   approvalResponseBody,
-  runStopBody
+  runStopBody,
+  autoApproveChoice
 } from "./.build/protocol.mjs";
 
 test("parseSseBlock parses data-only blocks with CRLF", () => {
@@ -251,4 +252,11 @@ test("runStopBody uses admission id and generation when present", () => {
 test("approvalRequestFromEvent reads prompt_id from /v1/runs events", () => {
   const r = approvalRequestFromEvent({ event: "approval.request", prompt_id: "abc", execution_generation: 3, command: "rm -rf X", choices: ["once", "deny"] });
   assert.deepEqual(approvalResponseBody(r, "once"), { request_id: "abc", execution_generation: 3, choice: "once" });
+});
+
+test("autoApproveChoice never sends a choice the gateway did not offer", () => {
+  assert.equal(autoApproveChoice({}), "always");
+  assert.equal(autoApproveChoice({ choices: ["once", "session", "always", "deny"] }), "always");
+  assert.equal(autoApproveChoice({ choices: ["once", "session", "deny"] }), "session");
+  assert.equal(autoApproveChoice({ choices: ["once", "deny"] }), "once");
 });

@@ -1,7 +1,4 @@
 import { FileSystemAdapter, MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, normalizePath } from "obsidian";
-import type * as FsModule from "fs";
-import type * as OsModule from "os";
-import type * as PathModule from "path";
 import { createFetchTransport, createNodeTransport } from "./runtime/transport";
 import { DEFAULT_SETTINGS, HermesSettings } from "./settings/types";
 import { HermesSettingTab } from "./settings/HermesSettingTab";
@@ -25,20 +22,22 @@ import {
  * simply skipped.
  */
 interface NodeModules {
-  fs: typeof FsModule;
-  os: typeof OsModule;
-  path: typeof PathModule;
+  fs: typeof import("fs");
+  os: typeof import("os");
+  path: typeof import("path");
+  env: Record<string, string | undefined>;
 }
 function nodeModules(): NodeModules | null {
   if (!Platform.isDesktopApp) return null;
   try {
-    /* eslint-disable @typescript-eslint/no-require-imports */
+    /* eslint-disable @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef -- desktop only, guarded by Platform.isDesktopApp */
     return {
-      fs: require("fs") as typeof FsModule,
-      os: require("os") as typeof OsModule,
-      path: require("path") as typeof PathModule
+      fs: require("fs") as NodeModules["fs"],
+      os: require("os") as NodeModules["os"],
+      path: require("path") as NodeModules["path"],
+      env: process.env
     };
-    /* eslint-enable @typescript-eslint/no-require-imports */
+    /* eslint-enable @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef */
   } catch {
     return null;
   }
@@ -354,11 +353,11 @@ export default class HermesPlugin extends Plugin {
   private hermesHomeCandidates(): string[] {
     const node = nodeModules();
     if (!node) return [];
-    const { os, path } = node;
+    const { os, path, env: processEnv } = node;
     const homes: string[] = [];
     const configured = (this.settings.hermesHome || "").trim();
     if (configured) homes.push(configured);
-    const env = (process.env.HERMES_HOME || process.env.HERMES_CONFIG_DIR || "").trim();
+    const env = (processEnv.HERMES_HOME || processEnv.HERMES_CONFIG_DIR || "").trim();
     if (env) homes.push(env);
     try {
       homes.push(path.join(os.homedir(), ".hermes"));
