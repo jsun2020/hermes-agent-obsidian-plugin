@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "build:test": "esbuild src/runtime/protocol.ts --bundle --format=esm --platform=node --outfile=tests/.build/protocol.mjs && esbuild src/runtime/context.ts --bundle --format=esm --platform=node --outfile=tests/.build/context.mjs && esbuild src/runtime/history.ts --bundle --format=esm --platform=node --outfile=tests/.build/history.mjs && esbuild src/runtime/graph.ts --bundle --format=esm --platform=node --outfile=tests/.build/graph.mjs",
+    "build:test": "esbuild src/runtime/protocol.ts --bundle --format=esm --platform=node --outfile=tests/.build/protocol.mjs && esbuild src/runtime/context.ts --bundle --format=esm --platform=node --outfile=tests/.build/context.mjs && esbuild src/runtime/history.ts --bundle --format=esm --platform=node --outfile=tests/.build/history.mjs && esbuild src/runtime/graph.ts --bundle --format=esm --platform=node --outfile=tests/.build/graph.mjs && esbuild src/runtime/transport.ts --bundle --format=cjs --platform=node --alias:obsidian=./tests/obsidian-stub.mjs --outfile=tests/.build/transport.cjs && esbuild src/runtime/gatewayClient.ts --bundle --format=cjs --platform=node --alias:obsidian=./tests/obsidian-stub.mjs --outfile=tests/.build/gatewayClient.cjs",
     "test": "npm run build:test && node --test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.ts\""

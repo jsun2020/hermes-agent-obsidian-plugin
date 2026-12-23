@@ -219,9 +219,15 @@ notes.
   outside the vault as an absolute path).
 - **Auto-approve tool requests** (default **on**) — lets the agent use file read/write, search, and
   terminal tools without prompting. When Hermes asks for permission mid-run, the plugin answers
-  `always` via `POST /v1/runs/{id}/approval`. **This grants the agent real read/write access to the
-  working folder.** Turn it off to get plain, tool-less replies (every tool request is then
-  cancelled and the run falls back to a normal chat completion).
+  `session` (or `once` if that is not offered) via `POST /v1/runs/{id}/approval`, so nothing is
+  allowed permanently. (Versions before 0.11.0 answered `always`; Hermes saved those under
+  `command_allowlist` in its `config.yaml` - remove them there if you want to be asked again.)
+  **This grants the agent
+  real read/write access to the working folder.** Turn it off to be asked in a dialog whenever Hermes
+  requests permission. Hermes only asks for actions it flags as risky (dangerous shell commands, code
+  execution); **ordinary file reads and writes do not ask**, so this setting is not a read-only mode.
+  The dialog needs the Runs transport: with the *Chat Completions* transport, older Hermes versions run
+  commands without asking.
 
 > **Filesystem access & the Codex sandbox (important).** Whether the agent can actually read/write
 > your vault depends on the **gateway**, not this plugin. With the `gpt-5.5` / OpenAI-Codex provider,
@@ -326,7 +332,7 @@ Below the input, a Claudian-style meta bar shows, left to right:
   gpt-5.5, read from `context_length_cache.yaml` in the Hermes home when available). It appears once a
   reply reports usage, and grows as the conversation lengthens.
 - **Folder chip** — the agent's working folder. Click to open a **native folder picker**; the chip
-  dims when auto-approve is off (read-only).
+  dims when auto-approve is off.
 
 ### Smart graph
 
@@ -352,6 +358,23 @@ contradictions.
 - The last analysis is cached to `graph-cache.json` in the plugin folder (**not** `data.json`), so
   reopening the view shows your previous graph instead of a blank canvas. Re-run **Analyze vault** to
   refresh it. Like the chat, this needs the gateway reachable and a model configured.
+
+## Mobile (iPad, iPhone, Android)
+
+The plugin also runs in Obsidian Mobile. A phone or tablet cannot run Hermes itself, so it talks to a gateway on another machine you can reach — typically your desktop or a home server over a private network such as Tailscale. Desktop behaviour is unchanged.
+
+What differs on mobile:
+
+- **Network:** requests use `fetch` and replies still stream token by token. The gateway must allow the Obsidian app origin via CORS, e.g. in the gateway's `.env`:
+  `API_SERVER_CORS_ORIGINS=app://obsidian.md,capacitor://localhost,http://localhost`
+  (`capacitor://localhost` is iOS/iPadOS, `http://localhost` is Android).
+- **Use a current Hermes version.** Older gateways (for example 0.16.0) do not accept the `X-Hermes-Session-Id` header in CORS requests and send no CORS headers on the run event stream. With such a gateway, or without working CORS, the plugin uses the Chat Completions endpoint instead (via Obsidian's `requestUrl` where needed): replies may arrive in one piece, without tool progress. If *Auto-approve tool requests* is off, the message is **not sent**, because that endpoint cannot ask you first.
+- **Dropped connections:** if the connection is lost after a run may have started, the plugin reports it instead of sending your prompt again. Check the result before resending.
+- **HTTPS:** iOS blocks plain `http://` to other hosts, so serve the gateway over HTTPS (e.g. `tailscale serve --https=8443 http://127.0.0.1:8642`) and use that URL as *Gateway base URL*.
+- **Profile:** for a gateway that serves several Hermes profiles, set *Profile* (requests go to `/p/<profile>/`) together with that profile's own API key.
+- **Working folder:** the vault path on the device means nothing to a remote gateway. Set *Working folder* to the absolute path where the gateway sees the (synced) vault, or leave it empty and let the profile's own working directory apply.
+- **Approvals:** with *Auto-approve tool requests* off, a permission request from Hermes (risky commands, not ordinary file access) opens a dialog (allow once / for this chat / always / deny, as offered by the gateway). This works on desktop too.
+- Reading the local Hermes `config.yaml` for the model footer is desktop-only; on mobile the footer uses the gateway's `/v1/models`.
 
 ## Manual test checklist
 

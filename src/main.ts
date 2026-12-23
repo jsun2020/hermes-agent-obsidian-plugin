@@ -1,7 +1,5 @@
-import { FileSystemAdapter, MarkdownView, Notice, Plugin, WorkspaceLeaf, normalizePath } from "obsidian";
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
+import { FileSystemAdapter, MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, normalizePath } from "obsidian";
+import { createFetchTransport, createNodeTransport } from "./runtime/transport";
 import { DEFAULT_SETTINGS, HermesSettings } from "./settings/types";
 import { HermesSettingTab } from "./settings/HermesSettingTab";
 import { HermesView, VIEW_TYPE_HERMES } from "./view/HermesView";
@@ -17,6 +15,33 @@ import {
   serializeHistoryFile,
   upsertConversation
 } from "./runtime/history";
+
+/**
+ * Node built-ins exist only in the desktop app. They are loaded lazily so the
+ * plugin also starts on iOS/Android, where reading the local Hermes home is
+ * simply skipped.
+ */
+interface NodeModules {
+  fs: typeof import("fs");
+  os: typeof import("os");
+  path: typeof import("path");
+  env: Record<string, string | undefined>;
+}
+function nodeModules(): NodeModules | null {
+  if (!Platform.isDesktopApp) return null;
+  try {
+    /* eslint-disable @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef -- desktop only, guarded by Platform.isDesktopApp */
+    return {
+      fs: require("fs") as NodeModules["fs"],
+      os: require("os") as NodeModules["os"],
+      path: require("path") as NodeModules["path"],
+      env: process.env
+    };
+    /* eslint-enable @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef */
+  } catch {
+    return null;
+  }
+}
 
 export default class HermesPlugin extends Plugin {
   settings!: HermesSettings;
@@ -58,7 +83,8 @@ export default class HermesPlugin extends Plugin {
     await this.loadHistory();
     this.client = new HermesGatewayClient(
       () => this.settings,
-      () => this.getVaultBasePath()
+      () => this.getVaultBasePath(),
+      Platform.isDesktopApp ? createNodeTransport() : createFetchTransport()
     );
 
     this.registerView(VIEW_TYPE_HERMES, (leaf) => new HermesView(leaf, this));
@@ -325,10 +351,13 @@ export default class HermesPlugin extends Plugin {
    * `~/.hermes`. The gateway runs on this same machine, so these are readable.
    */
   private hermesHomeCandidates(): string[] {
+    const node = nodeModules();
+    if (!node) return [];
+    const { os, path, env: processEnv } = node;
     const homes: string[] = [];
     const configured = (this.settings.hermesHome || "").trim();
     if (configured) homes.push(configured);
-    const env = (process.env.HERMES_HOME || process.env.HERMES_CONFIG_DIR || "").trim();
+    const env = (processEnv.HERMES_HOME || processEnv.HERMES_CONFIG_DIR || "").trim();
     if (env) homes.push(env);
     try {
       homes.push(path.join(os.homedir(), ".hermes"));
@@ -354,6 +383,9 @@ export default class HermesPlugin extends Plugin {
    * itself, preserving the pre-profile behavior.
    */
   private activeProfileDir(home: string): string {
+    const node = nodeModules();
+    if (!node) return "";
+    const { fs, path } = node;
     try {
       const marker = path.join(home, "active_profile");
       if (!fs.existsSync(marker)) return "";
@@ -372,6 +404,9 @@ export default class HermesPlugin extends Plugin {
    * meta-label). Returns null when no config.yaml can be found/parsed.
    */
   readHermesModelConfig(): { model: string; contextWindow?: number } | null {
+    const node = nodeModules();
+    if (!node) return null;
+    const { fs, path } = node;
     for (const home of this.hermesHomeCandidates()) {
       try {
         const cfgPath = path.join(home, "config.yaml");
