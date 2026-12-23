@@ -597,8 +597,8 @@ export class HermesGatewayClient {
             status: "completed",
             preview: command ? `auto-approved: ${command}` : "auto-approved"
           });
-          // Respond with the broadest offered choice (usually "always") so
-          // identical requests don't re-prompt; keep listening on the stream.
+          // Allow for this session only, so identical requests don't re-prompt;
+          // keep listening on the stream.
           void this.postRunApproval(apiUrl, runId, autoApproveChoice(raw), approvalRequestFromEvent(raw));
           return;
         }

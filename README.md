@@ -219,7 +219,10 @@ notes.
   outside the vault as an absolute path).
 - **Auto-approve tool requests** (default **on**) — lets the agent use file read/write, search, and
   terminal tools without prompting. When Hermes asks for permission mid-run, the plugin answers
-  `always` (or the broadest choice offered) via `POST /v1/runs/{id}/approval`. **This grants the agent
+  `session` (or `once` if that is not offered) via `POST /v1/runs/{id}/approval`, so nothing is
+  allowed permanently. (Versions before 0.11.0 answered `always`; Hermes saved those under
+  `command_allowlist` in its `config.yaml` - remove them there if you want to be asked again.)
+  **This grants the agent
   real read/write access to the working folder.** Turn it off to be asked in a dialog whenever Hermes
   requests permission. Hermes only asks for actions it flags as risky (dangerous shell commands, code
   execution); **ordinary file reads and writes do not ask**, so this setting is not a read-only mode.

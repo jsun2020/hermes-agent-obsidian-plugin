@@ -254,9 +254,9 @@ test("approvalRequestFromEvent reads prompt_id from /v1/runs events", () => {
   assert.deepEqual(approvalResponseBody(r, "once"), { request_id: "abc", execution_generation: 3, choice: "once" });
 });
 
-test("autoApproveChoice never sends a choice the gateway did not offer", () => {
-  assert.equal(autoApproveChoice({}), "always");
-  assert.equal(autoApproveChoice({ choices: ["once", "session", "always", "deny"] }), "always");
+test("autoApproveChoice never allows permanently or sends a choice not offered", () => {
+  assert.equal(autoApproveChoice({}), "session");
+  assert.equal(autoApproveChoice({ choices: ["once", "session", "always", "deny"] }), "session");
   assert.equal(autoApproveChoice({ choices: ["once", "session", "deny"] }), "session");
   assert.equal(autoApproveChoice({ choices: ["once", "deny"] }), "once");
 });

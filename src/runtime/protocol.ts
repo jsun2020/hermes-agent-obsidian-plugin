@@ -305,14 +305,14 @@ export function approvalRequestFromEvent(raw: Record<string, unknown>): Approval
 }
 
 /**
- * The answer auto-approve sends: the broadest one this request offers. A
- * gateway rejects a choice it did not offer (e.g. "always" on a once/deny
- * prompt) and the run would keep waiting.
+ * The answer auto-approve sends: allow for this session, or once when that is
+ * not offered (a gateway rejects a choice it did not offer). Never "always":
+ * the gateway saves it and would keep allowing the command after auto-approve
+ * is turned off.
  */
 export function autoApproveChoice(raw: Record<string, unknown>): ApprovalChoice {
-  if (!Array.isArray(raw.choices)) return "always";
-  const { choices } = approvalRequestFromEvent(raw);
-  return (["always", "session"] as const).find((c) => choices.includes(c)) ?? "once";
+  if (!Array.isArray(raw.choices)) return "session";
+  return approvalRequestFromEvent(raw).choices.includes("session") ? "session" : "once";
 }
 
 /**
