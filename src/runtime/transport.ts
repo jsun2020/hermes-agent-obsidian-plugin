@@ -16,7 +16,7 @@
 // Node modules are only required lazily inside the desktop transport, so this
 // file loads fine on iOS/Android where they do not exist.
 
-import { requestUrl } from "obsidian";
+import { Platform, requestUrl } from "obsidian";
 
 export interface HttpRequestOptions {
   method: "GET" | "POST";
@@ -107,9 +107,12 @@ export function requestOnce(
 type NodeHttp = typeof import("http");
 
 export function createNodeTransport(): Transport {
-  const load = (url: string): NodeHttp =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports, import/no-nodejs-modules, no-undef -- desktop only: never created on mobile
-    (url.startsWith("https") ? require("https") : require("http")) as NodeHttp;
+  const load = (url: string): NodeHttp => {
+    if (Platform.isDesktop) {
+      return (url.startsWith("https") ? require("https") : require("http")) as NodeHttp;
+    }
+    throw new Error("The Node transport is desktop-only.");
+  };
 
   return {
     name: "node",
@@ -170,7 +173,6 @@ async function fetchAllowed(url: string, headers: Record<string, string>): Promi
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
   try {
-    // eslint-disable-next-line no-restricted-globals -- probes what fetch may send; requestUrl ignores CORS
     await fetch(url.replace(/\/v1\/.*$/, "/v1/capabilities"), { method: "GET", headers, signal: ctrl.signal });
     return true;
   } catch {
@@ -241,7 +243,6 @@ export function createFetchTransport(): Transport {
         arm();
         let res: Response;
         try {
-          // eslint-disable-next-line no-restricted-globals -- requestUrl cannot stream the reply
           res = await fetch(url, {
             method: opts.method,
             headers: opts.headers,
